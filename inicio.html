@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <meta name="referrer" content="no-referrer" />
   <meta name="fpv-rpc" content="https://script.google.com/macros/s/AKfycbx1iKKHkBO_yziOMukr3iMg0BPDniOr4zCbZpXrF4X7y4aRiqNdFchU2pakFWFMyCqv/exec" />
-  <meta name="fpv-version" content="734836c" />
+  <meta name="fpv-version" content="dc80ac5" />
   <meta name="fpv-pagina" content="inicio" />
   <meta name="theme-color" content="#05060F" />
   <meta name="color-scheme" content="dark" />
@@ -212,6 +212,7 @@ body { overflow: hidden; }
  *      2. window.__APP__: los datos que Apps Script inyecta en la plantilla (doGet). Salen del paso único que deja
  *         inicio.html (sessionStorage) o de la copia guardada del vendedor (localStorage), que se renueva en segundo
  *         plano y se aplica en la apertura siguiente (dentro de Apps Script tampoco cambian con la página abierta).
+ *         Excepción: si cambió el tema de la empresa (Notificaciones!B6), la renovación lo aplica en ese momento.
  *      Sin datos, o dentro de un marco de otra página: detiene la carga (no se ejecuta nada de la app) y va a
  *      inicio.html. Así la app arranca siempre igual que dentro de Apps Script: con los datos listos antes que su código.
  *  - inicio.html (<meta name="fpv-pagina" content="inicio">), al final del cuerpo: muestra "Cargando…", pide
@@ -289,6 +290,44 @@ body { overflow: hidden; }
   var enMarco = false;
   try { enMarco = w.top !== w.self; } catch (e) { enMarco = true; }
 
+  // Notificaciones!B6 (tema de la empresa) cambió: la renovación en segundo plano lo aplica en ese momento, igual que
+  // el inicio de src/Index.html con los datos nuevos (data-theme, data-pro, data-tema-fijo, color de la barra del
+  // navegador y la fuente del tema), sin recargar ni llamar al servidor. Solo entre temas de la interfaz nueva: pasar
+  // de la clásica a la nueva, o al revés, cambia la página entera y se aplica al abrirla de nuevo.
+  // [color de la barra, fuente (la misma de src/Temas.html), temas de la Fase 6 (data-pro)]
+  var TEMAS = { neon: ['#06070E', 'Orbitron:wght@600;800'], royal: ['#081129', 'Cinzel:wght@600;800'],
+    aurora: ['#F6F7FB', 'Outfit:wght@500;700;800', 1], obsidian: ['#0A0B0E', 'Space+Grotesk:wght@500;700', 1],
+    champagne: ['#FAF6EE', 'Playfair+Display:wght@600;700;800', 1], prism: ['#0B0A1F', 'Unbounded:wght@600;700;800', 1] };
+  function temaEnVivo(antes, ahora) {
+    if (!antes || !ahora || antes.ui !== 'v2' || ahora.ui !== 'v2') return '';
+    var fijo = String(ahora.tema || '');
+    if (fijo === String(antes.tema || '')) return '';
+    var t = fijo;
+    if (!t) { try { t = (ls && ls.getItem('RIFAS_THEME')) || ''; } catch (e) { t = ''; } } // sin B6: el elegido por el vendedor
+    if (t === 'festival') t = 'aurora';
+    if (!Object.prototype.hasOwnProperty.call(TEMAS, t)) t = 'neon';
+    var raiz = d.documentElement;
+    var cambiar = function () {
+      raiz.setAttribute('data-theme', t);
+      if (fijo) raiz.setAttribute('data-tema-fijo', '1'); else raiz.removeAttribute('data-tema-fijo');
+      if (TEMAS[t][2]) raiz.setAttribute('data-pro', '1'); else raiz.removeAttribute('data-pro'); // Neon y Royal nunca
+      try { var m = d.querySelector('meta[name="theme-color"]'); if (m) m.setAttribute('content', TEMAS[t][0]); } catch (e) {}
+      try {
+        var id = 'tema-fuente-' + t; // mismo id que src/Temas.html: la fuente nunca se pide dos veces
+        if (d.head && !d.getElementById(id)) {
+          var l = d.createElement('link'); l.id = id; l.rel = 'stylesheet';
+          l.href = 'https://fonts.googleapis.com/css2?family=' + TEMAS[t][1] + '&display=swap';
+          d.head.appendChild(l);
+        }
+      } catch (e) {}
+    };
+    // Fundido breve de un tema al otro (una sola vez); sin él, o con "reducir movimiento", el cambio es directo.
+    var quieto = false; try { quieto = !!(w.matchMedia && w.matchMedia('(prefers-reduced-motion: reduce)').matches); } catch (e) {}
+    if (!quieto && typeof d.startViewTransition === 'function') { try { d.startViewTransition(cambiar); return t; } catch (e) {} }
+    cambiar();
+    return t;
+  }
+
   // ==================== index.html: la app ====================
   if (!esInicio) {
     // Incrustada en otra página: no se ejecuta la app (evita clics engañosos y que la cola o la sesión queden en
@@ -315,7 +354,11 @@ body { overflow: hidden; }
       w.addEventListener('load', function () {
         setTimeout(function () {
           try { if (w.navigator && w.navigator.onLine === false) return; } catch (e) {}
-          rpc('api_inicio', params).then(function (res) { if (datosValidos(res)) guardar(ls, COPIA, res.app); }, function () {});
+          rpc('api_inicio', params).then(function (res) {
+            if (!datosValidos(res)) return;
+            guardar(ls, COPIA, res.app);
+            temaEnVivo(app, res.app);
+          }, function () {});
         }, 5000);
       });
     }
