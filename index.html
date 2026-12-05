@@ -6,7 +6,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
   <meta name="referrer" content="no-referrer" />
   <meta name="fpv-rpc" content="https://script.google.com/macros/s/AKfycbx1iKKHkBO_yziOMukr3iMg0BPDniOr4zCbZpXrF4X7y4aRiqNdFchU2pakFWFMyCqv/exec" />
-  <meta name="fpv-version" content="a3030bf" />
+  <meta name="fpv-version" content="76aad5e" />
   <script>
 /* Arranque de la página estática (Fase 3, GitHub Pages: un sitio <organización>.github.io por empresa).
  * tools/construir-web.js lo inserta en dos páginas, junto con <meta name="fpv-rpc"> (la URL /exec del proyecto
@@ -4281,6 +4281,19 @@ html[data-ui="v2"] .brand .title h1, html[data-ui="v2"] .companyline {
 // Página estática (Fase 3): web/arranque.js define window.__RPC__. Servida por Apps Script, no existe.
 function usaTransporteWeb(){
       try{ return typeof window !== 'undefined' && typeof window.__RPC__ === 'function'; }catch(_e){ return false; }
+    }
+
+// Enlace público (?pv=) para los clientes. En la página estática abre ESTE mismo sitio (la página nueva de la
+// empresa: cada empresa tiene el suyo), con los datos del enlace del servidor. Servida por Apps Script, queda igual.
+function enlacePublicoDeEsteSitio(url){
+      try{
+        if(!usaTransporteWeb()) return url;
+        var u = new URL(url);
+        var q = new URLSearchParams();
+        ['view', 'pv', 'p'].forEach(function(k){ var v = u.searchParams.get(k); if(v) q.set(k, v); });
+        if(q.get('view') !== 'public' || !q.get('pv')) return url;
+        return location.origin + location.pathname.replace(/[^\/]*$/, '') + '?' + q.toString();
+      }catch(_e){ return url; }
     }
 
 function gs(method, payload, opts){
@@ -8564,8 +8577,8 @@ async function makePublicLink(){
 
     hideLoading();
 
-    // 2. Datos
-    var link = String(res.url || '').trim();
+    // 2. Datos (en la página nueva, el enlace abre la página nueva)
+    var link = enlacePublicoDeEsteSitio(String(res.url || '').trim());
     var vendorName = String(state.vendor.name || 'Vendedor');
     var empresa = (typeof APP !== 'undefined' && APP.appName) ? APP.appName : 'Sorteos';
 
