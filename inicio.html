@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <meta name="referrer" content="no-referrer" />
   <meta name="fpv-rpc" content="https://script.google.com/macros/s/AKfycbx1iKKHkBO_yziOMukr3iMg0BPDniOr4zCbZpXrF4X7y4aRiqNdFchU2pakFWFMyCqv/exec" />
-  <meta name="fpv-version" content="dc80ac5" />
+  <meta name="fpv-version" content="2b1fb44" />
   <meta name="fpv-pagina" content="inicio" />
   <meta name="theme-color" content="#05060F" />
   <meta name="color-scheme" content="dark" />
@@ -212,7 +212,8 @@ body { overflow: hidden; }
  *      2. window.__APP__: los datos que Apps Script inyecta en la plantilla (doGet). Salen del paso único que deja
  *         inicio.html (sessionStorage) o de la copia guardada del vendedor (localStorage), que se renueva en segundo
  *         plano y se aplica en la apertura siguiente (dentro de Apps Script tampoco cambian con la página abierta).
- *         Excepción: si cambió el tema de la empresa (Notificaciones!B6), la renovación lo aplica en ese momento.
+ *         Excepción: si cambió el tema de la empresa (Notificaciones!B6), se pone detrás de la pantalla de carga del
+ *         arranque o cuando la página queda oculta: nunca a la vista del vendedor (ver temaNuevo).
  *      Sin datos, o dentro de un marco de otra página: detiene la carga (no se ejecuta nada de la app) y va a
  *      inicio.html. Así la app arranca siempre igual que dentro de Apps Script: con los datos listos antes que su código.
  *  - inicio.html (<meta name="fpv-pagina" content="inicio">), al final del cuerpo: muestra "Cargando…", pide
@@ -290,42 +291,74 @@ body { overflow: hidden; }
   var enMarco = false;
   try { enMarco = w.top !== w.self; } catch (e) { enMarco = true; }
 
-  // Notificaciones!B6 (tema de la empresa) cambió: la renovación en segundo plano lo aplica en ese momento, igual que
-  // el inicio de src/Index.html con los datos nuevos (data-theme, data-pro, data-tema-fijo, color de la barra del
-  // navegador y la fuente del tema), sin recargar ni llamar al servidor. Solo entre temas de la interfaz nueva: pasar
-  // de la clásica a la nueva, o al revés, cambia la página entera y se aplica al abrirla de nuevo.
+  // ---- Tema de la empresa (Notificaciones!B6) ----
   // [color de la barra, fuente (la misma de src/Temas.html), temas de la Fase 6 (data-pro)]
   var TEMAS = { neon: ['#06070E', 'Orbitron:wght@600;800'], royal: ['#081129', 'Cinzel:wght@600;800'],
     aurora: ['#F6F7FB', 'Outfit:wght@500;700;800', 1], obsidian: ['#0A0B0E', 'Space+Grotesk:wght@500;700', 1],
     champagne: ['#FAF6EE', 'Playfair+Display:wght@600;700;800', 1], prism: ['#0B0A1F', 'Unbounded:wght@600;700;800', 1] };
-  function temaEnVivo(antes, ahora) {
-    if (!antes || !ahora || antes.ui !== 'v2' || ahora.ui !== 'v2') return '';
-    var fijo = String(ahora.tema || '');
-    if (fijo === String(antes.tema || '')) return '';
-    var t = fijo;
-    if (!t) { try { t = (ls && ls.getItem('RIFAS_THEME')) || ''; } catch (e) { t = ''; } } // sin B6: el elegido por el vendedor
+  // Igual que el inicio de src/Index.html: B6 manda; sin B6, el elegido por el vendedor; si no, Neon.
+  function temaDe(datos) {
+    var t = String((datos && datos.tema) || '');
+    if (!t) { try { t = (ls && ls.getItem('RIFAS_THEME')) || ''; } catch (e) { t = ''; } }
     if (t === 'festival') t = 'aurora';
-    if (!Object.prototype.hasOwnProperty.call(TEMAS, t)) t = 'neon';
+    return Object.prototype.hasOwnProperty.call(TEMAS, t) ? t : 'neon';
+  }
+  // La fuente del tema (mismo id que src/Temas.html, así nunca se pide dos veces).
+  function pedirFuente(t) {
+    try {
+      var id = 'tema-fuente-' + t;
+      if (d.head && !d.getElementById(id)) {
+        var l = d.createElement('link'); l.id = id; l.rel = 'stylesheet';
+        l.href = 'https://fonts.googleapis.com/css2?family=' + TEMAS[t][1] + '&display=swap';
+        d.head.appendChild(l);
+      }
+    } catch (e) {}
+  }
+  function ponerTema(t, fijo, fundido) {
     var raiz = d.documentElement;
     var cambiar = function () {
       raiz.setAttribute('data-theme', t);
       if (fijo) raiz.setAttribute('data-tema-fijo', '1'); else raiz.removeAttribute('data-tema-fijo');
       if (TEMAS[t][2]) raiz.setAttribute('data-pro', '1'); else raiz.removeAttribute('data-pro'); // Neon y Royal nunca
       try { var m = d.querySelector('meta[name="theme-color"]'); if (m) m.setAttribute('content', TEMAS[t][0]); } catch (e) {}
-      try {
-        var id = 'tema-fuente-' + t; // mismo id que src/Temas.html: la fuente nunca se pide dos veces
-        if (d.head && !d.getElementById(id)) {
-          var l = d.createElement('link'); l.id = id; l.rel = 'stylesheet';
-          l.href = 'https://fonts.googleapis.com/css2?family=' + TEMAS[t][1] + '&display=swap';
-          d.head.appendChild(l);
-        }
-      } catch (e) {}
+      pedirFuente(t);
     };
-    // Fundido breve de un tema al otro (una sola vez); sin él, o con "reducir movimiento", el cambio es directo.
-    var quieto = false; try { quieto = !!(w.matchMedia && w.matchMedia('(prefers-reduced-motion: reduce)').matches); } catch (e) {}
-    if (!quieto && typeof d.startViewTransition === 'function') { try { d.startViewTransition(cambiar); return t; } catch (e) {} }
+    var quieto = !fundido; try { quieto = quieto || !!(w.matchMedia && w.matchMedia('(prefers-reduced-motion: reduce)').matches); } catch (e) {}
+    if (!quieto && typeof d.startViewTransition === 'function') { try { d.startViewTransition(cambiar); return; } catch (e) {} }
     cambiar();
-    return t;
+  }
+  // ¿La app sigue detrás de la pantalla de carga del arranque? (todavía sin cuadrícula dibujada)
+  function bajoTelon() {
+    var grid = d.getElementById ? d.getElementById('grid') : null;
+    if (!grid) return true; // la página aún no llega a la cuadrícula: no hay nada de la app a la vista
+    var carga = d.getElementById('loading');
+    return !!(carga && carga.classList && carga.classList.contains('show')) && !d.querySelector('#grid .tile');
+  }
+  // B6 cambió (los datos renovados traen otro tema). Nadie debe ver un tema convertirse en otro (pedido del
+  // propietario, 2026-12-05: "me muestra un tema y luego lo cambia a otro, se ve muy mal"):
+  //  - lo normal: la renovación sale junto con las primeras llamadas de la app, que van detrás de la pantalla de carga
+  //    varios segundos → el tema se pone AHÍ, antes de que se vea la cuadrícula;
+  //  - si la app ya está a la vista: se pone cuando la página queda oculta (cambiar de aplicación, apagar la pantalla)
+  //    y, en todo caso, en la apertura siguiente (la copia ya quedó guardada con el tema nuevo).
+  // Solo entre temas de la interfaz nueva: pasar de la clásica a la nueva, o al revés, cambia la página entera y se
+  // aplica al abrirla de nuevo. Devuelve 'ya', 'oculta' o '' (sin cambio).
+  var pendiente = null;
+  function temaNuevo(antes, ahora) {
+    if (!antes || !ahora || antes.ui !== 'v2' || ahora.ui !== 'v2') return '';
+    var fijo = String(ahora.tema || '');
+    if (fijo === String(antes.tema || '')) return '';
+    var t = temaDe(ahora);
+    if (d.hidden || bajoTelon()) { ponerTema(t, fijo, !d.hidden); return 'ya'; }
+    if (!pendiente) {
+      try {
+        d.addEventListener('visibilitychange', function () {
+          if (d.hidden && pendiente) { ponerTema(pendiente.t, pendiente.fijo, false); pendiente = null; }
+        });
+      } catch (e) {}
+    }
+    pendiente = { t: t, fijo: fijo };
+    pedirFuente(t); // que la fuente ya esté lista cuando se aplique
+    return 'oculta';
   }
 
   // ==================== index.html: la app ====================
@@ -348,19 +381,21 @@ body { overflow: hidden; }
     if (vp) vp.setAttribute('content', app.ui === 'v2'
       ? 'width=device-width, initial-scale=1, viewport-fit=cover'
       : 'width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no');
-    // Copia del vendedor: se renueva después de que la app hizo sus primeras llamadas (no compite con ellas por
-    // ejecuciones simultáneas). Cuesta lo mismo que abrir /exec hoy: una ejecución por apertura.
+    // La fuente del tema se pide desde aquí, al empezar (src/Temas.html la pedía al terminar de cargar): casi siempre
+    // llega mientras la pantalla de carga tapa la app, así el texto no cambia de letra a la vista.
+    if (app.ui === 'v2') pedirFuente(temaDe(app));
+    // Copia del vendedor: se renueva YA, en paralelo con las primeras llamadas de la app (van detrás de la pantalla de
+    // carga), para que un cambio de B6 alcance a ponerse antes de que se vea la cuadrícula. Es la misma llamada de
+    // siempre: una ejecución por apertura, como abrir /exec hoy (antes salía 5 s después de cargar).
     if (fuente === 'copia') {
-      w.addEventListener('load', function () {
-        setTimeout(function () {
-          try { if (w.navigator && w.navigator.onLine === false) return; } catch (e) {}
-          rpc('api_inicio', params).then(function (res) {
-            if (!datosValidos(res)) return;
-            guardar(ls, COPIA, res.app);
-            temaEnVivo(app, res.app);
-          }, function () {});
-        }, 5000);
-      });
+      var enLinea = true; try { enLinea = !(w.navigator && w.navigator.onLine === false); } catch (e) {}
+      if (enLinea) {
+        rpc('api_inicio', params).then(function (res) {
+          if (!datosValidos(res)) return;
+          guardar(ls, COPIA, res.app);
+          temaNuevo(app, res.app);
+        }, function () {});
+      }
     }
     return;
   }
