@@ -1,0 +1,191 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="referrer" content="no-referrer" />
+  <meta name="fpv-rpc" content="https://script.google.com/macros/s/AKfycbx1iKKHkBO_yziOMukr3iMg0BPDniOr4zCbZpXrF4X7y4aRiqNdFchU2pakFWFMyCqv/exec" />
+  <meta name="fpv-version" content="a3030bf" />
+  <meta name="fpv-pagina" content="inicio" />
+  <meta name="theme-color" content="#06070E" />
+  <title>Cargando…</title>
+  <style>html,body{margin:0;background:#06070E;color:#E5E7EB}</style>
+</head>
+<body>
+  <script>
+/* Arranque de la página estática (Fase 3, GitHub Pages: un sitio <organización>.github.io por empresa).
+ * tools/construir-web.js lo inserta en dos páginas, junto con <meta name="fpv-rpc"> (la URL /exec del proyecto
+ * de la empresa):
+ *  - index.html (la app), en <head>, antes de cualquier código de la app:
+ *      1. window.__RPC__(método, datos): llama al doPost de la empresa con fetch. gs() lo usa en lugar de
+ *         google.script.run, con el mismo contrato: resuelve con el resultado o rechaza con un Error.
+ *      2. window.__APP__: los datos que Apps Script inyecta en la plantilla (doGet). Salen del paso único que deja
+ *         inicio.html (sessionStorage) o de la copia guardada del vendedor (localStorage), que se renueva en segundo
+ *         plano y se aplica en la apertura siguiente (dentro de Apps Script tampoco cambian con la página abierta).
+ *      Sin datos, o dentro de un marco de otra página: detiene la carga (no se ejecuta nada de la app) y va a
+ *      inicio.html. Así la app arranca siempre igual que dentro de Apps Script: con los datos listos antes que su código.
+ *  - inicio.html (<meta name="fpv-pagina" content="inicio">), al final del cuerpo: muestra "Cargando…", pide
+ *    api_inicio, guarda los datos y vuelve a la app; si no puede, lo dice y ofrece Reintentar. Va en una página
+ *    aparte porque Chrome no vuelve a dibujar una página detenida con window.stop().
+ * Cada empresa tiene su propio sitio (origen propio): sus datos guardados nunca se mezclan con los de otra.
+ * Dentro de un marco de otra página (GitHub Pages no permite la cabecera que lo impide) la app no se ejecuta.
+ */
+(function () {
+  'use strict';
+  var w = window, d = document;
+  var VERSION_DATOS = 1;
+  var COPIA = 'RIFAS_INICIO';               // localStorage: datos de inicio del vendedor
+  var UNICO = 'RIFAS_INICIO_UNO';           // sessionStorage: de inicio.html a la app
+  var RECARGAS = 'RIFAS_INICIO_RECARGAS';   // tope de idas y vueltas seguidas sin poder arrancar
+  var PARAMS = ['view', 'v', 'pv', 'p', 'ui']; // los mismos que lee doGet
+  var PAGINA_INICIO = 'inicio.html', PAGINA_APP = './';
+
+  var meta = d.querySelector('meta[name="fpv-rpc"]');
+  var RPC = meta ? String(meta.getAttribute('content') || '').trim() : '';
+  var esInicio = !!d.querySelector('meta[name="fpv-pagina"][content="inicio"]');
+
+  // Pedido de texto (sin verificación previa de CORS). {r} = resultado; {e} = error del servidor.
+  // Una respuesta que no es JSON (página de error de Google, cuota, red) es un fallo reintentable.
+  function rpc(metodo, datos) {
+    if (!RPC) return Promise.reject(new Error('Página sin configurar: falta la dirección del servidor.'));
+    return fetch(RPC, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify({ m: metodo, p: datos }),
+      credentials: 'omit', cache: 'no-store', redirect: 'follow', referrerPolicy: 'no-referrer'
+    }).then(function (r) { return r.text(); }).then(function (txt) {
+      var o = null;
+      try { o = JSON.parse(txt); } catch (e) { o = null; }
+      if (!o || typeof o !== 'object' || Array.isArray(o)) throw new Error('Respuesta no válida del servidor.');
+      if (Object.prototype.hasOwnProperty.call(o, 'e')) throw new Error(String(o.e || 'Error del servidor.'));
+      return Object.prototype.hasOwnProperty.call(o, 'r') ? o.r : null;
+    });
+  }
+  w.__RPC__ = rpc;
+
+  function almacen(nombre) { try { var s = w[nombre]; return (s && typeof s.getItem === 'function') ? s : null; } catch (e) { return null; } }
+  var ss = almacen('sessionStorage'), ls = almacen('localStorage');
+
+  var q = null; try { q = new URLSearchParams(w.location.search || ''); } catch (e) { q = null; }
+  var params = {};
+  for (var i = 0; i < PARAMS.length; i++) {
+    var x = q ? q.get(PARAMS[i]) : null;
+    if (x != null && x !== '') params[PARAMS[i]] = x;
+  }
+  var vista = String(params.view || '').trim().toLowerCase();
+  var publica = (vista === 'public' || vista === 'cliente'); // igual que doGet
+  // Los datos valen solo para esta versión de formato, este servidor y estos parámetros.
+  var clave = JSON.stringify([VERSION_DATOS, RPC, params]);
+
+  function leer(s, k, maxEdadMs) {
+    if (!s) return null;
+    try {
+      var o = JSON.parse(s.getItem(k) || 'null');
+      if (!(o && o.k === clave && o.app && typeof o.app === 'object' && !Array.isArray(o.app))) return null;
+      if (maxEdadMs && !(Math.abs(Date.now() - Number(o.t || 0)) < maxEdadMs)) return null;
+      return o.app;
+    } catch (e) { return null; }
+  }
+  function guardar(s, k, app) {
+    if (!s) return false;
+    try { s.setItem(k, JSON.stringify({ k: clave, app: app, t: Date.now() })); } catch (e) { return false; }
+    return leer(s, k) !== null;
+  }
+  function quitar(s, k) { try { if (s) s.removeItem(k); } catch (e) {} }
+  function datosValidos(res) { return !!(res && res.ok === true && res.app && typeof res.app === 'object' && !Array.isArray(res.app)); }
+  // Misma búsqueda (?view=public&pv=…) en las dos páginas: los datos guardados se buscan con esos parámetros.
+  function irA(pagina) { w.location.replace(pagina + (w.location.search || '')); }
+
+  var enMarco = false;
+  try { enMarco = w.top !== w.self; } catch (e) { enMarco = true; }
+
+  // ==================== index.html: la app ====================
+  if (!esInicio) {
+    // Incrustada en otra página: no se ejecuta la app (evita clics engañosos y que la cola o la sesión queden en
+    // el almacenamiento aislado que el navegador da a los marcos). inicio.html lo explica.
+    if (enMarco) { try { w.stop(); } catch (e) {} irA(PAGINA_INICIO); return; }
+
+    // 1) Paso único que dejó inicio.html (recién traído: vale 2 minutos); 2) copia del vendedor (nunca en la
+    //    vista pública).
+    var app = leer(ss, UNICO, 120000), fuente = app ? 'unico' : '';
+    quitar(ss, UNICO);
+    if (!app && !publica) { app = leer(ls, COPIA); if (app) fuente = 'copia'; }
+    if (!app) { try { w.stop(); } catch (e) {} irA(PAGINA_INICIO); return; }
+
+    quitar(ss || ls, RECARGAS);
+    w.__APP__ = app;
+    // Como doGet: v2 permite el zoom y usa los bordes de la pantalla; la interfaz clásica no.
+    var vp = d.querySelector('meta[name="viewport"]');
+    if (vp) vp.setAttribute('content', app.ui === 'v2'
+      ? 'width=device-width, initial-scale=1, viewport-fit=cover'
+      : 'width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no');
+    // Copia del vendedor: se renueva después de que la app hizo sus primeras llamadas (no compite con ellas por
+    // ejecuciones simultáneas). Cuesta lo mismo que abrir /exec hoy: una ejecución por apertura.
+    if (fuente === 'copia') {
+      w.addEventListener('load', function () {
+        setTimeout(function () {
+          try { if (w.navigator && w.navigator.onLine === false) return; } catch (e) {}
+          rpc('api_inicio', params).then(function (res) { if (datosValidos(res)) guardar(ls, COPIA, res.app); }, function () {});
+        }, 5000);
+      });
+    }
+    return;
+  }
+
+  // ==================== inicio.html: trae los datos y vuelve a la app ====================
+  // boton: true = "Reintentar" (vuelve a intentar aquí); o { texto, alClic } para otra acción.
+  function pantalla(texto, boton) {
+    var b = d.body;
+    if (!b) { b = d.createElement('body'); d.documentElement.appendChild(b); }
+    b.setAttribute('style', 'margin:0;min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;' +
+      'background:#06070E;color:#E5E7EB;font:600 16px system-ui,-apple-system,Segoe UI,Roboto,sans-serif;text-align:center;padding:24px;box-sizing:border-box');
+    while (b.firstChild) b.removeChild(b.firstChild);
+    var c = d.createElement('div'); c.textContent = texto; b.appendChild(c);
+    if (boton) {
+      var spec = (boton === true) ? { texto: 'Reintentar', alClic: function () { quitar(ss || ls, RECARGAS); w.location.reload(); } } : boton;
+      var bt = d.createElement('button');
+      bt.type = 'button'; bt.textContent = spec.texto;
+      bt.setAttribute('style', 'margin-top:18px;padding:12px 22px;border:0;border-radius:12px;background:#7C3AED;color:#fff;font:700 15px system-ui,sans-serif');
+      bt.addEventListener('click', spec.alClic);
+      b.appendChild(bt);
+    }
+  }
+  function conTiempo(promesa, ms) {
+    return new Promise(function (ok, mal) {
+      var t = setTimeout(function () { mal(new Error('Tiempo de espera agotado.')); }, ms);
+      promesa.then(function (v) { clearTimeout(t); ok(v); }, function (e) { clearTimeout(t); mal(e); });
+    });
+  }
+
+  if (enMarco) {
+    pantalla('Esta página se abre directamente, no dentro de otra.', { texto: 'Abrir la página', alClic: function () {
+      try { w.open(new URL(PAGINA_APP + (w.location.search || ''), w.location.href).href, '_blank', 'noopener'); } catch (e) {}
+    } });
+    return;
+  }
+  if (!RPC) { pantalla('Página sin configurar: falta la dirección del servidor.', false); return; }
+  var contador = ss || ls;
+  var recargas = 0; try { recargas = Number(contador ? contador.getItem(RECARGAS) : 0) || 0; } catch (e) { recargas = 0; }
+  if (recargas >= 3) {
+    pantalla('No se pudo abrir la página. Intenta de nuevo.', { texto: 'Reintentar', alClic: function () { quitar(contador, RECARGAS); irA(PAGINA_APP); } });
+    return;
+  }
+  pantalla('Cargando…', false);
+
+  (function intentar(k) {
+    conTiempo(rpc('api_inicio', params), 25000).then(function (res) {
+      if (!datosValidos(res)) throw new Error('Respuesta no válida del servidor.');
+      var listo = guardar(ss, UNICO, res.app);
+      if (!publica && guardar(ls, COPIA, res.app)) listo = true;
+      if (!listo) { pantalla('Este navegador no deja guardar los datos de la página (¿modo privado?). Ábrela en el navegador normal.', false); return; }
+      try { if (contador) contador.setItem(RECARGAS, String(recargas + 1)); } catch (e) {}
+      irA(PAGINA_APP);
+    }).catch(function () {
+      if (k < 2) { setTimeout(function () { intentar(k + 1); }, 800 * Math.pow(2, k)); return; }
+      pantalla('No se pudo conectar con el servidor. Revisa tu conexión e intenta de nuevo.', true);
+    });
+  })(0);
+})();
+  </script>
+</body>
+</html>
