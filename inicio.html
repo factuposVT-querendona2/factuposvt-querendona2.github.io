@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <meta name="referrer" content="no-referrer" />
   <meta name="fpv-rpc" content="https://script.google.com/macros/s/AKfycbx1iKKHkBO_yziOMukr3iMg0BPDniOr4zCbZpXrF4X7y4aRiqNdFchU2pakFWFMyCqv/exec" />
-  <meta name="fpv-version" content="2b1fb44" />
+  <meta name="fpv-version" content="814af42" />
   <meta name="fpv-pagina" content="inicio" />
   <meta name="theme-color" content="#05060F" />
   <meta name="color-scheme" content="dark" />
@@ -295,7 +295,10 @@ body { overflow: hidden; }
   // [color de la barra, fuente (la misma de src/Temas.html), temas de la Fase 6 (data-pro)]
   var TEMAS = { neon: ['#06070E', 'Orbitron:wght@600;800'], royal: ['#081129', 'Cinzel:wght@600;800'],
     aurora: ['#F6F7FB', 'Outfit:wght@500;700;800', 1], obsidian: ['#0A0B0E', 'Space+Grotesk:wght@500;700', 1],
-    champagne: ['#FAF6EE', 'Playfair+Display:wght@600;700;800', 1], prism: ['#0B0A1F', 'Unbounded:wght@600;700;800', 1] };
+    champagne: ['#FAF6EE', 'Playfair+Display:wght@600;700;800', 1], prism: ['#0B0A1F', 'Unbounded:wght@600;700;800', 1],
+    // Legendarios (B6 = 7…12, los de la boleta digital)
+    cyber: ['#0D0524', 'Audiowide&family=Share+Tech+Mono', 1], imperio: ['#0A0806', 'Limelight&family=Josefin+Sans:wght@600;700', 1],
+    carnaval: ['#FF2E88', 'Bungee', 1], boreal: ['#061426', 'Sora:wght@200;300;600', 1], volcan: ['#120403', 'Anton', 1], titanio: ['#1C2026', 'Michroma', 1] };
   // Igual que el inicio de src/Index.html: B6 manda; sin B6, el elegido por el vendedor; si no, Neon.
   function temaDe(datos) {
     var t = String((datos && datos.tema) || '');
